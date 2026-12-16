@@ -1,7 +1,7 @@
 """
 title: Privacy Anonymizer
 author: s1t5
-version: 0.5.0
+version: 0.6.0
 required_open_webui_version: 0.5.0
 description: Anonymizes chat, RAG, file, web and tool content with a small local model before sending it to the LLM provider and restores placeholders in the response.
 """
@@ -25,6 +25,7 @@ LLM_CATEGORIES = (
     "ORGANIZATION",
     "ADDRESS",
     "ID",
+    "SECRET",
     "DOB",
     "NATIONALITY",
     "MARITAL",
@@ -55,7 +56,7 @@ REGEX_CATEGORIES = (
     "WALLET",
     "USER",
 )
-ALL_CATEGORIES = REGEX_CATEGORIES + LLM_CATEGORIES
+ALL_CATEGORIES = tuple(dict.fromkeys(REGEX_CATEGORIES + LLM_CATEGORIES))
 
 CATEGORY_ALIASES = {
     "PERSON": "PERSON",
@@ -209,13 +210,14 @@ STOPWORDS = {
     "or", "to", "of", "for", "is", "are", "was", "be", "with", "from", "this", "that", "it",
 }
 
-SYSTEM_PROMPT = """You are a precise privacy filter. Find all personal data in the text and return it as JSON.
+SYSTEM_PROMPT = """You are a precise privacy filter. Find all personal data and secrets in the text and return it as JSON.
 
 Categories:
 - PERSON: names and salutations of people (e.g. "Max Mustermann", "Frau Müller", "Dr. Weber")
 - ORGANIZATION: companies, authorities, clubs, universities, customers and suppliers (e.g. "Muster GmbH", "Finanzamt Köln")
 - ADDRESS: streets, house numbers, postal codes, cities and countries (e.g. "Hauptstraße 5", "50667 Köln")
 - ID: other identifiers such as customer, employee, contract, invoice, case or reference numbers (e.g. "Kd-Nr. 123456")
+- SECRET: passwords, API keys, tokens, connection strings and private keys, also when described in natural language (e.g. "Das Passwort lautet Geheimwort", "API-Key ist abc123", "postgres://user:pass@host/db")
 - DOB: dates of birth (e.g. "12.03.1985", "born on 3 May 1980")
 - NATIONALITY: nationality or citizenship (e.g. "deutsch", "German")
 - MARITAL: marital status (e.g. "verheiratet", "ledig")
@@ -227,7 +229,7 @@ Categories:
 - BIOMETRIC: biometric data (e.g. "Fingerabdruck", "Gesichtserkennung")
 - GENETIC: genetic data (e.g. "BRCA1", "DNA-Test")
 
-Do NOT detect (handled separately): email addresses, phone numbers, IBANs, URLs, IP addresses, credit card numbers, BIC, tax IDs, account numbers, social security numbers, document numbers, license plates, MAC addresses, GPS coordinates, wallet addresses, usernames, passwords, API keys, tokens, connection strings.
+Do NOT detect (handled separately): email addresses, phone numbers, IBANs, URLs, IP addresses, credit card numbers, BIC, tax IDs, account numbers, social security numbers, document numbers, license plates, MAC addresses, GPS coordinates, wallet addresses, usernames.
 
 Rules:
 1. Reply with a JSON object only, no explanation and no markdown.
@@ -239,10 +241,10 @@ Rules:
 
 Example:
 Text: "Bitte senden Sie die Rechnung an Frau Anna Müller, Muster GmbH, Hauptstraße 5, 50667 Köln, geboren am 12.03.1985, katholisch, Diabetes."
-Output: {"PERSON": ["Anna Müller"], "ORGANIZATION": ["Muster GmbH"], "ADDRESS": ["Hauptstraße 5", "50667 Köln"], "ID": [], "DOB": ["12.03.1985"], "NATIONALITY": [], "MARITAL": [], "HEALTH": ["Diabetes"], "RELIGION": ["katholisch"], "POLITICAL": [], "UNION": [], "SEXUAL": [], "BIOMETRIC": [], "GENETIC": []}
+Output: {"PERSON": ["Anna Müller"], "ORGANIZATION": ["Muster GmbH"], "ADDRESS": ["Hauptstraße 5", "50667 Köln"], "ID": [], "SECRET": [], "DOB": ["12.03.1985"], "NATIONALITY": [], "MARITAL": [], "HEALTH": ["Diabetes"], "RELIGION": ["katholisch"], "POLITICAL": [], "UNION": [], "SEXUAL": [], "BIOMETRIC": [], "GENETIC": []}
 
 Output format:
-{"PERSON": [], "ORGANIZATION": [], "ADDRESS": [], "ID": [], "DOB": [], "NATIONALITY": [], "MARITAL": [], "HEALTH": [], "RELIGION": [], "POLITICAL": [], "UNION": [], "SEXUAL": [], "BIOMETRIC": [], "GENETIC": []}
+{"PERSON": [], "ORGANIZATION": [], "ADDRESS": [], "ID": [], "SECRET": [], "DOB": [], "NATIONALITY": [], "MARITAL": [], "HEALTH": [], "RELIGION": [], "POLITICAL": [], "UNION": [], "SEXUAL": [], "BIOMETRIC": [], "GENETIC": []}
 """
 
 PLACEHOLDER_HINT = (

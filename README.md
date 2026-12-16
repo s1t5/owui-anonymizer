@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/Privacy-Local%20only-2E7D32?style=for-the-badge" alt="Local only">
 </div>
 
-OpenWebUI filter that anonymizes chat messages before they are sent to the LLM provider and replaces the placeholders in the response with the original values. Anonymization uses a small local model with an OpenAI-compatible endpoint. Email addresses, phone numbers, IBANs, URLs, IP addresses and further structured identifiers such as credit cards, BIC, tax IDs, wallet addresses and secrets like passwords, API keys, tokens or connection strings are additionally detected deterministically with regex. Special categories like health, religion or political opinion are detected by the local model. Implemented as an OpenWebUI function (filter type), no separate pipelines server is needed.
+OpenWebUI filter that anonymizes chat messages before they are sent to the LLM provider and replaces the placeholders in the response with the original values. Anonymization uses a small local model with an OpenAI-compatible endpoint. Email addresses, phone numbers, IBANs, URLs, IP addresses and further structured identifiers such as credit cards, BIC, tax IDs, wallet addresses and secrets like passwords, API keys, tokens or connection strings are detected with regex rules and the local model. Special categories like health, religion or political opinion are detected by the local model. Implemented as an OpenWebUI function (filter type), no separate pipelines server is needed.
 
 > ⚠️ **Attention**
 > There is no guarantee that the filter detects all personal data. Small local models can miss entities or assign them incorrectly, and regex patterns cannot cover every format. Review the output and do not treat the filter as a substitute for a formal privacy review.
@@ -19,7 +19,7 @@ OpenWebUI filter that anonymizes chat messages before they are sent to the LLM p
 ### 🕵️ Detection and Anonymization
 - Names, organizations, addresses, identifiers, dates of birth, nationalities, marital status and special categories (health, religion, political opinion, union membership, sexual orientation, biometric and genetic data) are detected by a small local model
 - Email addresses, phone numbers, IBANs (with checksum), URLs, IP addresses, credit card numbers (Luhn), BIC, tax IDs, account numbers, social security numbers, document numbers, license plates, MAC addresses, GPS coordinates, wallet addresses and usernames are detected deterministically with regex
-- Passwords, API keys, tokens, connection strings and private keys are detected by pattern and label rules
+- Passwords, API keys, tokens, connection strings and private keys are detected by pattern and label rules and additionally by the local model
 - Entities are replaced with placeholders such as `[PERSON_1]` or `[EMAIL_1]`
 - Mapping stays in the memory of the OpenWebUI worker, original values are never logged
 
@@ -107,6 +107,7 @@ No shell script or API key is needed for the Web UI installation.
 | `ORGANIZATION` | Companies, authorities, clubs, universities, customers and suppliers | `[ORGANIZATION_1]` |
 | `ADDRESS` | Streets, house numbers, postal codes, cities and countries | `[ADDRESS_1]` |
 | `ID` | Customer, employee, contract, invoice, case and reference numbers | `[ID_1]` |
+| `SECRET` | Passwords, API keys, tokens, connection strings and private keys | `[SECRET_1]` |
 | `DOB` | Dates of birth | `[DOB_1]` |
 | `NATIONALITY` | Nationality or citizenship | `[NATIONALITY_1]` |
 | `MARITAL` | Marital status | `[MARITAL_1]` |
@@ -138,7 +139,7 @@ No shell script or API key is needed for the Web UI installation.
 | `GEO` | GPS coordinates with label or degree format | `[GEO_1]` |
 | `WALLET` | Bitcoin and Ethereum wallet addresses | `[WALLET_1]` |
 | `USER` | @handles and labeled usernames | `[USER_1]` |
-| `SECRET` | Passwords, API keys, tokens, connection strings and private keys | `[SECRET_1]` |
+| `SECRET` | Common secret patterns and labels (also detected by the local model) | `[SECRET_1]` |
 
 Numbering follows the order of first occurrence in the text. The hint to the main model says that personal data has been replaced with placeholders and that they must be kept unchanged.
 
@@ -162,7 +163,7 @@ The block is only displayed in the chat. Before the next request, the filter rem
 - IPv4 detection also matches version numbers with four numeric parts. If this is a problem for your texts, disable the `IP` category via `enabled_categories`.
 - Context-based regex categories (`BIC`, `TAX_ID`, `ACCOUNT`, `SSN`, `DOC_ID`, `USER` and `GEO`) are only detected with a matching label or format. Unlabeled values can be missed. `PLATE` uses a pattern match and can produce false positives.
 - The local model categories, especially the special categories (`HEALTH`, `RELIGION`, `POLITICAL`, `UNION`, `SEXUAL`, `BIOMETRIC`, `GENETIC`), depend on the quality of the small model. Check them with your own texts.
-- `SECRET` detection is pattern and label based. It covers common formats such as labeled passwords and API keys, Bearer tokens, known key prefixes, connection URIs, ADO.NET-style connection strings and private key blocks. Unknown or unusual formats can be missed.
+- `SECRET` detection combines pattern and label rules with the local model. Common formats such as labeled passwords and API keys, Bearer tokens, known key prefixes, connection URIs, ADO.NET-style connection strings and private key blocks are detected deterministically. The local model can also catch secrets described in natural language, but both paths can miss unusual formats.
 - There is no guarantee that the filter finds every entity. Small models can miss names, organizations, addresses or identifiers, and regex patterns cannot cover every format. Check the quality for names, organizations, addresses and IDs with your own texts. `error_mode=block` prevents unredacted content from being sent when the anonymizer fails.
 - If `max_chars_total` is exceeded, `block` aborts the respective hook call with a message. This can happen with large RAG or tool context. Raise the limit, adjust `max_chars_per_call` or set `error_mode=regex_only`.
 - If the main model alters placeholders (for example removes brackets), they cannot be restored. Case and separators (`[person 1]`) are handled tolerantly.

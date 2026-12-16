@@ -691,6 +691,26 @@ async def test_secret_detection():
     server.shutdown()
 
 
+async def test_secret_llm_category():
+    def responder(text):
+        result = {"PERSON": [], "ORGANIZATION": [], "ADDRESS": [], "ID": []}
+        if "Geheimwort" in text:
+            result["SECRET"] = ["Geheimwort"]
+        return result
+
+    server = start_server(responder)
+    flt = make_filter(server)
+    body = {"messages": [{"role": "user", "content": "Das Passwort lautet Geheimwort."}]}
+    await flt.inlet(body, __metadata__={}, __message_id__="msg-secret-llm")
+    content = body["messages"][-1]["content"]
+    assert "Geheimwort" not in content, content
+    assert "[SECRET_1]" in content, content
+    system_prompt = server.calls[0]["messages"][0]["content"]
+    assert "- SECRET:" in system_prompt, system_prompt
+    assert '"SECRET": []' in system_prompt, system_prompt
+    server.shutdown()
+
+
 async def main():
     tests = [
         test_regex_detection,
@@ -714,6 +734,7 @@ async def main():
         test_extended_regex_categories,
         test_extended_llm_categories,
         test_secret_detection,
+        test_secret_llm_category,
     ]
     failed = 0
     for test in tests:
