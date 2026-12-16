@@ -562,6 +562,77 @@ async def test_ip_detection():
     server.shutdown()
 
 
+async def test_extended_regex_categories():
+    text = (
+        "Karte 4111 1111 1111 1111, ungültig 4111 1111 1111 1112. "
+        "BIC: DEUTDEFFXXX, USt-IdNr.: DE123456789, Steuernummer: 12/345/67890. "
+        "Kontonummer: 1234567890. Sozialversicherungsnummer: 12 123456 A 123. "
+        "Personalausweis: L01X00T47. Kennzeichen K-AB 1234. MAC aa:bb:cc:dd:ee:ff. "
+        "Koordinaten: 52.5200, 13.4050. Wallet 0x52908400098527886E0F7030069857D2E4169EE7. "
+        "User @max_mustermann, Benutzername: m.mustermann. Telefon +49 30 1234567."
+    )
+    found = mod.Filter._regex_entities(text)
+    assert found["CARD"] == {"4111 1111 1111 1111"}, found
+    assert "4111 1111 1111 1112" not in found["CARD"], found
+    assert found["BIC"] == {"DEUTDEFFXXX"}, found
+    assert found["TAX_ID"] == {"DE123456789", "12/345/67890"}, found
+    assert found["ACCOUNT"] == {"1234567890"}, found
+    assert found["SSN"] == {"12 123456 A 123"}, found
+    assert found["DOC_ID"] == {"L01X00T47"}, found
+    assert found["PLATE"] == {"K-AB 1234"}, found
+    assert found["MAC"] == {"aa:bb:cc:dd:ee:ff"}, found
+    assert found["GEO"] == {"52.5200, 13.4050"}, found
+    assert found["WALLET"] == {"0x52908400098527886E0F7030069857D2E4169EE7"}, found
+    assert found["USER"] == {"@max_mustermann", "m.mustermann"}, found
+
+    server = start_server(sample_entities)
+    flt = make_filter(server)
+    body = {"messages": [{"role": "user", "content": text}]}
+    await flt.inlet(body, __metadata__={}, __message_id__="msg-ext-regex")
+    content = body["messages"][-1]["content"]
+    for secret in ("4111 1111 1111 1111", "DEUTDEFFXXX", "DE123456789", "12/345/67890", "1234567890", "12 123456 A 123", "L01X00T47", "K-AB 1234", "aa:bb:cc:dd:ee:ff", "52.5200, 13.4050", "0x52908400098527886E0F7030069857D2E4169EE7", "@max_mustermann", "m.mustermann"):
+        assert secret not in content, f"not anonymized: {secret!r} in {content!r}"
+    for placeholder in ("[CARD_1]", "[BIC_1]", "[TAX_ID_1]", "[TAX_ID_2]", "[ACCOUNT_1]", "[SSN_1]", "[DOC_ID_1]", "[PLATE_1]", "[MAC_1]", "[GEO_1]", "[WALLET_1]", "[USER_1]", "[USER_2]", "[PHONE_1]"):
+        assert placeholder in content, f"missing {placeholder}: {content!r}"
+    server.shutdown()
+
+
+async def test_extended_llm_categories():
+    def responder(text):
+        result = {"PERSON": [], "ORGANIZATION": [], "ADDRESS": [], "ID": []}
+        values = {
+            "DOB": "12.03.1985",
+            "NATIONALITY": "deutsch",
+            "MARITAL": "verheiratet",
+            "HEALTH": "Diabetes",
+            "RELIGION": "katholisch",
+            "POLITICAL": "CDU-Mitglied",
+            "UNION": "ver.di",
+            "SEXUAL": "homosexuell",
+            "BIOMETRIC": "Fingerabdruck",
+            "GENETIC": "BRCA1",
+        }
+        for key, value in values.items():
+            if value in text:
+                result[key] = [value]
+        return result
+
+    server = start_server(responder)
+    flt = make_filter(server)
+    text = (
+        "Geboren am 12.03.1985, deutsch, verheiratet, katholisch, CDU-Mitglied, "
+        "ver.di, homosexuell, Diabetes, Fingerabdruck, BRCA1."
+    )
+    body = {"messages": [{"role": "user", "content": text}]}
+    await flt.inlet(body, __metadata__={}, __message_id__="msg-ext-llm")
+    content = body["messages"][-1]["content"]
+    for value in ("12.03.1985", "deutsch", "verheiratet", "katholisch", "CDU-Mitglied", "ver.di", "homosexuell", "Diabetes", "Fingerabdruck", "BRCA1"):
+        assert value not in content, f"not anonymized: {value!r} in {content!r}"
+    for placeholder in ("[DOB_1]", "[NATIONALITY_1]", "[MARITAL_1]", "[HEALTH_1]", "[RELIGION_1]", "[POLITICAL_1]", "[UNION_1]", "[SEXUAL_1]", "[BIOMETRIC_1]", "[GENETIC_1]"):
+        assert placeholder in content, f"missing {placeholder}: {content!r}"
+    server.shutdown()
+
+
 async def main():
     tests = [
         test_regex_detection,
@@ -582,6 +653,8 @@ async def main():
         test_debug_prompt_block_and_strip,
         test_outlet_output_items_debug_and_restore,
         test_ip_detection,
+        test_extended_regex_categories,
+        test_extended_llm_categories,
     ]
     failed = 0
     for test in tests:

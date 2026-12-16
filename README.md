@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/Privacy-Local%20only-2E7D32?style=for-the-badge" alt="Local only">
 </div>
 
-OpenWebUI filter that anonymizes chat messages before they are sent to the LLM provider and replaces the placeholders in the response with the original values. Anonymization uses a small local model with an OpenAI-compatible endpoint. Email addresses, phone numbers, IBANs, URLs and IP addresses are additionally detected deterministically with regex. Implemented as an OpenWebUI function (filter type), no separate pipelines server is needed.
+OpenWebUI filter that anonymizes chat messages before they are sent to the LLM provider and replaces the placeholders in the response with the original values. Anonymization uses a small local model with an OpenAI-compatible endpoint. Email addresses, phone numbers, IBANs, URLs, IP addresses and further structured identifiers such as credit cards, BIC, tax IDs and wallet addresses are additionally detected deterministically with regex. Special categories like health, religion or political opinion are detected by the local model. Implemented as an OpenWebUI function (filter type), no separate pipelines server is needed.
 
 > ⚠️ **Attention**
 > There is no guarantee that the filter detects all personal data. Small local models can miss entities or assign them incorrectly, and regex patterns cannot cover every format. Review the output and do not treat the filter as a substitute for a formal privacy review.
@@ -17,8 +17,8 @@ OpenWebUI filter that anonymizes chat messages before they are sent to the LLM p
 ## ✨ Key Features
 
 ### 🕵️ Detection and Anonymization
-- Names, organizations, addresses and identifiers are detected by a small local model
-- Email addresses, phone numbers, IBANs (with checksum), URLs and IP addresses (IPv4 and IPv6) are detected deterministically with regex
+- Names, organizations, addresses, identifiers, dates of birth, nationalities, marital status and special categories (health, religion, political opinion, union membership, sexual orientation, biometric and genetic data) are detected by a small local model
+- Email addresses, phone numbers, IBANs (with checksum), URLs, IP addresses, credit card numbers (Luhn), BIC, tax IDs, account numbers, social security numbers, document numbers, license plates, MAC addresses, GPS coordinates, wallet addresses and usernames are detected deterministically with regex
 - Entities are replaced with placeholders such as `[PERSON_1]` or `[EMAIL_1]`
 - Mapping stays in the memory of the OpenWebUI worker, original values are never logged
 
@@ -83,7 +83,7 @@ No shell script or API key is needed for the Web UI installation.
 | `anonymizer_api_key` | empty | Optional bearer token |
 | `timeout_seconds` | `60` | Timeout per call |
 | `error_mode` | `block` | `block`: abort the request, `regex_only`: regex detection only, `passthrough`: send unchanged |
-| `enabled_categories` | `PERSON,ORGANIZATION,ADDRESS,ID,EMAIL,PHONE,IBAN,URL,IP` | Active categories |
+| `enabled_categories` | all categories listed below | Active categories |
 | `anonymize_system` | `true` | Also anonymize system messages (needed for RAG context in system messages) |
 | `anonymize_request` | `true` | Also anonymize content added after the `inlet` (RAG, files, web search, tool results) |
 | `add_placeholder_hint` | `true` | Append the hint to the main model |
@@ -98,17 +98,45 @@ No shell script or API key is needed for the Web UI installation.
 
 ## 🏷️ Categories and Placeholders
 
-| Category | Detection | Placeholder |
+### 🧠 Local Model Categories
+
+| Category | Data | Placeholder |
 | --- | --- | --- |
-| `PERSON` | local model | `[PERSON_1]` |
-| `ORGANIZATION` | local model | `[ORGANIZATION_1]` |
-| `ADDRESS` | local model | `[ADDRESS_1]` |
-| `ID` | local model | `[ID_1]` |
-| `EMAIL` | regex | `[EMAIL_1]` |
-| `PHONE` | regex | `[PHONE_1]` |
-| `IBAN` | regex with checksum | `[IBAN_1]` |
-| `URL` | regex | `[URL_1]` |
-| `IP` | regex (IPv4 and IPv6) | `[IP_1]` |
+| `PERSON` | Names and salutations of people | `[PERSON_1]` |
+| `ORGANIZATION` | Companies, authorities, clubs, universities, customers and suppliers | `[ORGANIZATION_1]` |
+| `ADDRESS` | Streets, house numbers, postal codes, cities and countries | `[ADDRESS_1]` |
+| `ID` | Customer, employee, contract, invoice, case and reference numbers | `[ID_1]` |
+| `DOB` | Dates of birth | `[DOB_1]` |
+| `NATIONALITY` | Nationality or citizenship | `[NATIONALITY_1]` |
+| `MARITAL` | Marital status | `[MARITAL_1]` |
+| `HEALTH` | Health data, diagnoses, disabilities and medical conditions | `[HEALTH_1]` |
+| `RELIGION` | Religion or worldview | `[RELIGION_1]` |
+| `POLITICAL` | Political opinions or party membership | `[POLITICAL_1]` |
+| `UNION` | Trade union membership | `[UNION_1]` |
+| `SEXUAL` | Sexual orientation | `[SEXUAL_1]` |
+| `BIOMETRIC` | Biometric data | `[BIOMETRIC_1]` |
+| `GENETIC` | Genetic data | `[GENETIC_1]` |
+
+### 🔎 Regex Categories
+
+| Category | Data | Placeholder |
+| --- | --- | --- |
+| `EMAIL` | Email addresses | `[EMAIL_1]` |
+| `PHONE` | Phone and mobile numbers | `[PHONE_1]` |
+| `IBAN` | IBANs with checksum validation | `[IBAN_1]` |
+| `URL` | Links with `http://`, `https://` or `www.` | `[URL_1]` |
+| `IP` | IPv4 and IPv6 addresses | `[IP_1]` |
+| `CARD` | Credit card numbers with Luhn validation | `[CARD_1]` |
+| `BIC` | BIC/SWIFT with label | `[BIC_1]` |
+| `TAX_ID` | German VAT ID (`DE` plus 9 digits) and labeled tax numbers | `[TAX_ID_1]` |
+| `ACCOUNT` | Bank account numbers with label | `[ACCOUNT_1]` |
+| `SSN` | Social security or pension numbers with label | `[SSN_1]` |
+| `DOC_ID` | ID card or passport numbers with label | `[DOC_ID_1]` |
+| `PLATE` | German license plates | `[PLATE_1]` |
+| `MAC` | MAC addresses | `[MAC_1]` |
+| `GEO` | GPS coordinates with label or degree format | `[GEO_1]` |
+| `WALLET` | Bitcoin and Ethereum wallet addresses | `[WALLET_1]` |
+| `USER` | @handles and labeled usernames | `[USER_1]` |
 
 Numbering follows the order of first occurrence in the text. The hint to the main model says that personal data has been replaced with placeholders and that they must be kept unchanged.
 
@@ -130,6 +158,8 @@ The block is only displayed in the chat. Before the next request, the filter rem
 - OpenWebUI tasks such as title, tag, follow-up and search query generation do not pass through function filters and can send the original text to the respective task model. Therefore point the task models in the admin settings under Models to a local model or disable the tasks.
 - The full history is anonymized again for every request because stored assistant answers contain the original values.
 - IPv4 detection also matches version numbers with four numeric parts. If this is a problem for your texts, disable the `IP` category via `enabled_categories`.
+- Context-based regex categories (`BIC`, `TAX_ID`, `ACCOUNT`, `SSN`, `DOC_ID`, `USER` and `GEO`) are only detected with a matching label or format. Unlabeled values can be missed. `PLATE` uses a pattern match and can produce false positives.
+- The local model categories, especially the special categories (`HEALTH`, `RELIGION`, `POLITICAL`, `UNION`, `SEXUAL`, `BIOMETRIC`, `GENETIC`), depend on the quality of the small model. Check them with your own texts.
 - There is no guarantee that the filter finds every entity. Small models can miss names, organizations, addresses or identifiers, and regex patterns cannot cover every format. Check the quality for names, organizations, addresses and IDs with your own texts. `error_mode=block` prevents unredacted content from being sent when the anonymizer fails.
 - If `max_chars_total` is exceeded, `block` aborts the respective hook call with a message. This can happen with large RAG or tool context. Raise the limit, adjust `max_chars_per_call` or set `error_mode=regex_only`.
 - If the main model alters placeholders (for example removes brackets), they cannot be restored. Case and separators (`[person 1]`) are handled tolerantly.
@@ -142,7 +172,7 @@ The block is only displayed in the chat. Before the next request, the filter rem
 python3 test_pipeline.py
 ```
 
-The tests start a fake OpenAI server and check regex detection, a full inlet-stream-outlet run with placeholders split across chunk boundaries, non-streaming restoration, error modes, JSON mode fallback, chunking of long texts, multimodal messages, the `request` hook with RAG context, tool results, reused mapping, hash cache, placeholder guard and limit, the debug prompt block including its removal from the history, and the structured `output` format of newer OpenWebUI versions.
+The tests start a fake OpenAI server and check regex detection for all categories, a full inlet-stream-outlet run with placeholders split across chunk boundaries, non-streaming restoration, error modes, JSON mode fallback, chunking of long texts, multimodal messages, the `request` hook with RAG context, tool results, reused mapping, hash cache, placeholder guard and limit, the debug prompt block including its removal from the history, and the structured `output` format of newer OpenWebUI versions.
 
 ## 🤝 Contributing
 
