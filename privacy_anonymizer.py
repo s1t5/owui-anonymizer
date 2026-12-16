@@ -1,7 +1,7 @@
 """
 title: Privacy Anonymizer
 author: s1t5
-version: 0.4.0
+version: 0.5.0
 required_open_webui_version: 0.5.0
 description: Anonymizes chat, RAG, file, web and tool content with a small local model before sending it to the LLM provider and restores placeholders in the response.
 """
@@ -42,6 +42,7 @@ REGEX_CATEGORIES = (
     "IBAN",
     "URL",
     "IP",
+    "SECRET",
     "CARD",
     "BIC",
     "TAX_ID",
@@ -185,6 +186,17 @@ CATEGORY_ALIASES = {
     "GENETIC": "GENETIC",
     "GENETICDATA": "GENETIC",
     "GENETIK": "GENETIC",
+    "SECRET": "SECRET",
+    "SECRETS": "SECRET",
+    "CREDENTIAL": "SECRET",
+    "CREDENTIALS": "SECRET",
+    "PASSWORD": "SECRET",
+    "PASSWORT": "SECRET",
+    "APIKEY": "SECRET",
+    "TOKEN": "SECRET",
+    "ACCESSTOKEN": "SECRET",
+    "CONNECTIONSTRING": "SECRET",
+    "CONNSTR": "SECRET",
 }
 
 STOPWORDS = {
@@ -215,7 +227,7 @@ Categories:
 - BIOMETRIC: biometric data (e.g. "Fingerabdruck", "Gesichtserkennung")
 - GENETIC: genetic data (e.g. "BRCA1", "DNA-Test")
 
-Do NOT detect (handled separately): email addresses, phone numbers, IBANs, URLs, IP addresses, credit card numbers, BIC, tax IDs, account numbers, social security numbers, document numbers, license plates, MAC addresses, GPS coordinates, wallet addresses, usernames.
+Do NOT detect (handled separately): email addresses, phone numbers, IBANs, URLs, IP addresses, credit card numbers, BIC, tax IDs, account numbers, social security numbers, document numbers, license plates, MAC addresses, GPS coordinates, wallet addresses, usernames, passwords, API keys, tokens, connection strings.
 
 Rules:
 1. Reply with a JSON object only, no explanation and no markdown.
@@ -274,6 +286,34 @@ GEO_LABEL_RE = re.compile(
 )
 GEO_DEG_RE = re.compile(r"\b\d{1,2}\.\d{3,}\s*°\s*[NS]\b[,; ]+\s*\d{1,3}\.\d{3,}\s*°\s*[EW]\b")
 WALLET_RE = re.compile(r"\b(?:bc1[a-z0-9]{25,62}|[13][a-km-zA-HJ-NP-Z1-9]{25,34}|0x[a-fA-F0-9]{40})\b")
+SECRET_LABEL_RE = re.compile(
+    r"(?i:\b(?:password|passwort|passwd|pwd|kennwort|api[_-]?key|apikey|api[_-]?token|access[_-]?token|"
+    r"auth[_-]?token|refresh[_-]?token|client[_-]?secret|secret|token|authorization)\b)"
+    r"\s*[:=]\s*(?i:(?:bearer|basic)\s+)?(?:\"([^\"]{4,})\"|'([^']{4,})'|([^\s\"'<>;]{4,}))"
+)
+SECRET_ENV_RE = re.compile(
+    r"(?i)\b[A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|AUTH_?KEY)[A-Z0-9_]*"
+    r"\s*=\s*(?:\"([^\"]{4,})\"|'([^']{4,})'|([^\s\"'<>;]{4,}))"
+)
+BEARER_RE = re.compile(r"(?i)\bBearer\s+([A-Za-z0-9._~+/=-]{8,})")
+KNOWN_SECRET_RE = re.compile(
+    r"\b(?:sk-(?:proj-)?[A-Za-z0-9_-]{16,}"
+    r"|gh[pousr]_[A-Za-z0-9]{20,}"
+    r"|github_pat_[A-Za-z0-9_]{20,}"
+    r"|xox[baprs]-[A-Za-z0-9-]{10,}"
+    r"|AKIA[0-9A-Z]{16}"
+    r"|ASIA[0-9A-Z]{16}"
+    r"|AIza[0-9A-Za-z_-]{35}"
+    r"|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
+    r"|SG\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
+    r"|sk_live_[0-9A-Za-z]{16,})\b"
+)
+PRIVATE_KEY_RE = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----")
+CONN_URI_RE = re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s:@/]*:[^\s@/]+@[^\s]+", re.IGNORECASE)
+CONN_KV_RE = re.compile(
+    r"(?i)(?:[A-Za-z][A-Za-z0-9 _-]{0,30}\s*=\s*[^;\r\n]*;\s*){1,10}"
+    r"[A-Za-z][A-Za-z0-9 _-]{0,30}\s*=\s*[^;\r\n]+"
+)
 USER_RE = re.compile(r"(?<![\w.])@[A-Za-z0-9_]{3,30}\b")
 USER_LABEL_RE = re.compile(r"(?i:\b(?:benutzername|username|login|handle)\b)[\s:=-]{0,4}([A-Za-z0-9_][A-Za-z0-9_.-]{1,28}[A-Za-z0-9_])")
 DATE_RE = re.compile(r"^\d{1,2}[./]\d{1,2}[./]\d{2,4}$")
@@ -414,7 +454,7 @@ class Filter:
             description="Behavior on error: block (abort request), regex_only (regex detection only), passthrough (send unchanged)",
         )
         enabled_categories: str = Field(
-            default="PERSON,ORGANIZATION,ADDRESS,ID,EMAIL,PHONE,IBAN,URL,IP,CARD,BIC,TAX_ID,ACCOUNT,SSN,DOC_ID,PLATE,MAC,GEO,WALLET,USER,DOB,NATIONALITY,MARITAL,HEALTH,RELIGION,POLITICAL,UNION,SEXUAL,BIOMETRIC,GENETIC",
+            default="PERSON,ORGANIZATION,ADDRESS,ID,EMAIL,PHONE,IBAN,URL,IP,SECRET,CARD,BIC,TAX_ID,ACCOUNT,SSN,DOC_ID,PLATE,MAC,GEO,WALLET,USER,DOB,NATIONALITY,MARITAL,HEALTH,RELIGION,POLITICAL,UNION,SEXUAL,BIOMETRIC,GENETIC",
             description="Comma-separated categories",
         )
         anonymize_system: bool = Field(
@@ -882,14 +922,66 @@ class Filter:
             found[category].add(value)
             occupied.append((start, end))
 
+        def add_group(category: str, match, groups=(1, 2, 3)):
+            for group in groups:
+                value = match.group(group)
+                if value is not None:
+                    add(category, value, match.start(group), match.end(group))
+                    return
+
+        for match in PRIVATE_KEY_RE.finditer(text):
+            if overlaps(match.start(), match.end()):
+                continue
+            add("SECRET", match.group(0), match.start(), match.end())
+
+        for match in CONN_URI_RE.finditer(text):
+            if overlaps(match.start(), match.end()):
+                continue
+            value = match.group(0).rstrip(".,;:!?)]}")
+            if value:
+                add("SECRET", value, match.start(), match.start() + len(value))
+
+        for match in CONN_KV_RE.finditer(text):
+            if overlaps(match.start(), match.end()):
+                continue
+            value = match.group(0)
+            if re.search(r"(?i)\b(?:password|pwd)\s*=", value):
+                add("SECRET", value, match.start(), match.end())
+
+        for match in KNOWN_SECRET_RE.finditer(text):
+            if overlaps(match.start(), match.end()):
+                continue
+            add("SECRET", match.group(0), match.start(), match.end())
+
+        for match in BEARER_RE.finditer(text):
+            if overlaps(match.start(), match.end()):
+                continue
+            add("SECRET", match.group(1), match.start(1), match.end(1))
+
         for match in EMAIL_RE.finditer(text):
+            if overlaps(match.start(), match.end()):
+                continue
             add("EMAIL", match.group(0), match.start(), match.end())
 
         for match in URL_RE.finditer(text):
+            if overlaps(match.start(), match.end()):
+                continue
             value = match.group(0).rstrip(".,;:!?)]}")
             if value:
                 found["URL"].add(value)
-            occupied.append((match.start(), match.end()))
+                occupied.append((match.start(), match.start() + len(value)))
+            else:
+                occupied.append((match.start(), match.end()))
+
+        for match in SECRET_LABEL_RE.finditer(text):
+            if overlaps(match.start(), match.end()):
+                continue
+            add_group("SECRET", match, (1, 2, 3))
+
+        for match in SECRET_ENV_RE.finditer(text):
+            if overlaps(match.start(), match.end()):
+                continue
+            add_group("SECRET", match, (1, 2, 3))
 
         for pattern in (IPV6_RE, IPV4_RE):
             for match in pattern.finditer(text):

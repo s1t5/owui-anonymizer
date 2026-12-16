@@ -633,6 +633,64 @@ async def test_extended_llm_categories():
     server.shutdown()
 
 
+async def test_secret_detection():
+    text = (
+        "Passwort: Geheim123!\n"
+        "API_KEY=sk-proj-abcdefghijklmnopqrstuvwxyz123456\n"
+        "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijklmnop\n"
+        "postgres://user:secret@db.example.com:5432/app\n"
+        "Server=db.example.com;Database=app;User Id=sa;Password=SuperSecret!;\n"
+        "-----BEGIN PRIVATE KEY-----\n"
+        "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7\n"
+        "-----END PRIVATE KEY-----\n"
+        "ghp_1234567890abcdefghijklmnopqrstuvwxyz\n"
+        "AKIAIOSFODNN7EXAMPLE\n"
+        'api_key = "abcd1234efgh"\n'
+    )
+    found = mod.Filter._regex_entities(text)
+    secrets = found["SECRET"]
+    for value in (
+        "Geheim123!",
+        "sk-proj-abcdefghijklmnopqrstuvwxyz123456",
+        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijklmnop",
+        "postgres://user:secret@db.example.com:5432/app",
+        "Server=db.example.com;Database=app;User Id=sa;Password=SuperSecret!",
+        "ghp_1234567890abcdefghijklmnopqrstuvwxyz",
+        "AKIAIOSFODNN7EXAMPLE",
+        "abcd1234efgh",
+    ):
+        assert value in secrets, f"missing secret {value!r}: {secrets}"
+    assert any("PRIVATE KEY" in s for s in secrets), secrets
+
+    server = start_server(sample_entities)
+    flt = make_filter(server)
+    body = {"messages": [{"role": "user", "content": text}]}
+    await flt.inlet(body, __metadata__={}, __message_id__="msg-secret")
+    content = body["messages"][-1]["content"]
+    for value in (
+        "Geheim123!",
+        "sk-proj-abcdefghijklmnopqrstuvwxyz123456",
+        "postgres://user:secret@db.example.com:5432/app",
+        "Server=db.example.com;Database=app;User Id=sa;Password=SuperSecret!",
+        "ghp_1234567890abcdefghijklmnopqrstuvwxyz",
+        "AKIAIOSFODNN7EXAMPLE",
+        "abcd1234efgh",
+    ):
+        assert value not in content, f"not anonymized: {value!r} in {content!r}"
+    assert "[SECRET_1]" in content, content
+
+    outlet_body = {
+        "id": "msg-secret",
+        "messages": [
+            {"role": "user", "content": text},
+            {"role": "assistant", "id": "msg-secret", "content": "Verstanden: [SECRET_1]"},
+        ],
+    }
+    await flt.outlet(outlet_body, __metadata__={})
+    assert outlet_body["messages"][1]["content"] == "Verstanden: Geheim123!"
+    server.shutdown()
+
+
 async def main():
     tests = [
         test_regex_detection,
@@ -655,6 +713,7 @@ async def main():
         test_ip_detection,
         test_extended_regex_categories,
         test_extended_llm_categories,
+        test_secret_detection,
     ]
     failed = 0
     for test in tests:
