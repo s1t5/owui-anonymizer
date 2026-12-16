@@ -540,6 +540,28 @@ async def test_outlet_output_items_debug_and_restore():
     server.shutdown()
 
 
+async def test_ip_detection():
+    text = (
+        "Server 192.168.1.50, IPv6 2001:db8::1, Link http://10.0.0.5:8080/x, "
+        "Zeit 12:30, MAC aa:bb:cc:dd:ee:ff."
+    )
+    found = mod.Filter._regex_entities(text)
+    assert found["IP"] == {"192.168.1.50", "2001:db8::1"}, found
+    assert any(u.startswith("http://10.0.0.5:8080/x") for u in found["URL"]), found
+    assert "10.0.0.5" not in found["IP"], found
+    assert "aa:bb:cc:dd:ee:ff" not in found["IP"], found
+
+    server = start_server(sample_entities)
+    flt = make_filter(server)
+    body = {"messages": [{"role": "user", "content": text}]}
+    await flt.inlet(body, __metadata__={}, __message_id__="msg-ip")
+    content = body["messages"][-1]["content"]
+    assert "192.168.1.50" not in content and "2001:db8::1" not in content, content
+    assert "[IP_1]" in content and "[IP_2]" in content, content
+    assert "[URL_1]" in content, content
+    server.shutdown()
+
+
 async def main():
     tests = [
         test_regex_detection,
@@ -559,6 +581,7 @@ async def main():
         test_request_hook_can_be_disabled,
         test_debug_prompt_block_and_strip,
         test_outlet_output_items_debug_and_restore,
+        test_ip_detection,
     ]
     failed = 0
     for test in tests:

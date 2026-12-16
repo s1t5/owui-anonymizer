@@ -1,13 +1,14 @@
 """
 title: Privacy Anonymizer
 author: s1t5
-version: 0.3.1
+version: 0.3.2
 required_open_webui_version: 0.5.0
 description: Anonymizes chat, RAG, file, web and tool content with a small local model before sending it to the LLM provider and restores placeholders in the response.
 """
 
 import asyncio
 import hashlib
+import ipaddress
 import json
 import re
 import time
@@ -20,7 +21,7 @@ from pydantic import BaseModel, Field
 
 
 LLM_CATEGORIES = ("PERSON", "ORGANIZATION", "ADDRESS", "ID")
-REGEX_CATEGORIES = ("EMAIL", "PHONE", "IBAN", "URL")
+REGEX_CATEGORIES = ("EMAIL", "PHONE", "IBAN", "URL", "IP")
 ALL_CATEGORIES = REGEX_CATEGORIES + LLM_CATEGORIES
 
 CATEGORY_ALIASES = {
@@ -57,6 +58,11 @@ CATEGORY_ALIASES = {
     "URL": "URL",
     "LINK": "URL",
     "WEBSEITE": "URL",
+    "IP": "IP",
+    "IPADDRESS": "IP",
+    "IPADRESSE": "IP",
+    "IPV4": "IP",
+    "IPV6": "IP",
 }
 
 STOPWORDS = {
@@ -104,6 +110,10 @@ EMAIL_RE = re.compile(r"(?<![\w.+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2
 URL_RE = re.compile(r"\b(?:https?://|www\.)[^\s<>\"'()\[\]{}]+", re.IGNORECASE)
 IBAN_RE = re.compile(r"(?<![A-Z0-9])[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?(?![A-Z0-9])")
 PHONE_RE = re.compile(r"(?<![\w+])(?:\+|00)?(?:\(\d{2,5}\)|\d{2,5})[\s./-]?\d{2,}(?:[\s./-]\d{2,})*(?!\w)")
+IPV4_RE = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])")
+IPV6_RE = re.compile(
+    r"(?<![\w:.])(?:[0-9A-Fa-f]{0,4}:){2,7}(?:[0-9A-Fa-f]{0,4}|(?:\d{1,3}\.){3}\d{1,3})(?![\w:.])"
+)
 DATE_RE = re.compile(r"^\d{1,2}[./]\d{1,2}[./]\d{2,4}$")
 
 # Tolerant placeholder matcher for restoration (handles case/underscore variants).
@@ -142,6 +152,14 @@ def _iban_valid(value: str) -> bool:
     digits = "".join(str(ord(c) - 55) if c.isalpha() else c for c in rearranged)
     try:
         return int(digits) % 97 == 1
+    except ValueError:
+        return False
+
+
+def _ip_valid(value: str) -> bool:
+    try:
+        ipaddress.ip_address(value)
+        return True
     except ValueError:
         return False
 
@@ -220,7 +238,7 @@ class Filter:
             description="Behavior on error: block (abort request), regex_only (regex detection only), passthrough (send unchanged)",
         )
         enabled_categories: str = Field(
-            default="PERSON,ORGANIZATION,ADDRESS,ID,EMAIL,PHONE,IBAN,URL",
+            default="PERSON,ORGANIZATION,ADDRESS,ID,EMAIL,PHONE,IBAN,URL,IP",
             description="Comma-separated categories",
         )
         anonymize_system: bool = Field(
@@ -687,6 +705,15 @@ class Filter:
             if value:
                 found["URL"].add(value)
             occupied.append((match.start(), match.end()))
+
+        for pattern in (IPV6_RE, IPV4_RE):
+            for match in pattern.finditer(text):
+                if any(not (match.end() <= start or match.start() >= end) for start, end in occupied):
+                    continue
+                value = match.group(0)
+                if _ip_valid(value):
+                    found["IP"].add(value)
+                    occupied.append((match.start(), match.end()))
 
         for match in IBAN_RE.finditer(text):
             value = match.group(0)

@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/Privacy-Local%20only-2E7D32?style=for-the-badge" alt="Local only">
 </div>
 
-OpenWebUI filter that anonymizes chat messages before they are sent to the LLM provider and replaces the placeholders in the response with the original values. Anonymization uses a small local model with an OpenAI-compatible endpoint. Email addresses, phone numbers, IBANs and URLs are additionally detected deterministically with regex. Implemented as an OpenWebUI function (filter type), no separate pipelines server is needed.
+OpenWebUI filter that anonymizes chat messages before they are sent to the LLM provider and replaces the placeholders in the response with the original values. Anonymization uses a small local model with an OpenAI-compatible endpoint. Email addresses, phone numbers, IBANs, URLs and IP addresses are additionally detected deterministically with regex. Implemented as an OpenWebUI function (filter type), no separate pipelines server is needed.
 
 > ⚠️ **Attention**
 > There is no guarantee that the filter detects all personal data. Small local models can miss entities or assign them incorrectly, and regex patterns cannot cover every format. Review the output and do not treat the filter as a substitute for a formal privacy review.
@@ -18,7 +18,7 @@ OpenWebUI filter that anonymizes chat messages before they are sent to the LLM p
 
 ### 🕵️ Detection and Anonymization
 - Names, organizations, addresses and identifiers are detected by a small local model
-- Email addresses, phone numbers, IBANs (with checksum) and URLs are detected deterministically with regex
+- Email addresses, phone numbers, IBANs (with checksum), URLs and IP addresses (IPv4 and IPv6) are detected deterministically with regex
 - Entities are replaced with placeholders such as `[PERSON_1]` or `[EMAIL_1]`
 - Mapping stays in the memory of the OpenWebUI worker, original values are never logged
 
@@ -83,7 +83,7 @@ No shell script or API key is needed for the Web UI installation.
 | `anonymizer_api_key` | empty | Optional bearer token |
 | `timeout_seconds` | `60` | Timeout per call |
 | `error_mode` | `block` | `block`: abort the request, `regex_only`: regex detection only, `passthrough`: send unchanged |
-| `enabled_categories` | `PERSON,ORGANIZATION,ADDRESS,ID,EMAIL,PHONE,IBAN,URL` | Active categories |
+| `enabled_categories` | `PERSON,ORGANIZATION,ADDRESS,ID,EMAIL,PHONE,IBAN,URL,IP` | Active categories |
 | `anonymize_system` | `true` | Also anonymize system messages (needed for RAG context in system messages) |
 | `anonymize_request` | `true` | Also anonymize content added after the `inlet` (RAG, files, web search, tool results) |
 | `add_placeholder_hint` | `true` | Append the hint to the main model |
@@ -108,6 +108,7 @@ No shell script or API key is needed for the Web UI installation.
 | `PHONE` | regex | `[PHONE_1]` |
 | `IBAN` | regex with checksum | `[IBAN_1]` |
 | `URL` | regex | `[URL_1]` |
+| `IP` | regex (IPv4 and IPv6) | `[IP_1]` |
 
 Numbering follows the order of first occurrence in the text. The hint to the main model says that personal data has been replaced with placeholders and that they must be kept unchanged.
 
@@ -123,11 +124,12 @@ The block is only displayed in the chat. Before the next request, the filter rem
 
 ## 📋 Limits and Notes
 
-- Covered: text content from chat messages (user, assistant, system), RAG context (also when appended as a system message or to the last user message), web search results in the context, tool results and follow-up calls in the tool loop.
+- Covered: text content from chat messages (user, assistant, system), RAG context (also when appended as a system message or to the last user message), web search results in the context, tool results and follow-up calls in the tool loop. Bare IPv4 and IPv6 addresses are replaced as `IP`; an IP inside a URL is covered by the `URL` placeholder.
 - Not covered: images, audio and other non-text message parts, contents of tool definitions and `tool_calls` arguments. If a tool needs real values instead of placeholders (for example sending an email to `[EMAIL_1]`), the call may fail. Placeholders in reasoning content (`reasoning_content`) are not restored.
 - RAG and web search queries are generated from the already anonymized messages because `inlet` runs before query generation. This protects the queries but can reduce result quality when names or companies go into the search as placeholders.
 - OpenWebUI tasks such as title, tag, follow-up and search query generation do not pass through function filters and can send the original text to the respective task model. Therefore point the task models in the admin settings under Models to a local model or disable the tasks.
 - The full history is anonymized again for every request because stored assistant answers contain the original values.
+- IPv4 detection also matches version numbers with four numeric parts. If this is a problem for your texts, disable the `IP` category via `enabled_categories`.
 - There is no guarantee that the filter finds every entity. Small models can miss names, organizations, addresses or identifiers, and regex patterns cannot cover every format. Check the quality for names, organizations, addresses and IDs with your own texts. `error_mode=block` prevents unredacted content from being sent when the anonymizer fails.
 - If `max_chars_total` is exceeded, `block` aborts the respective hook call with a message. This can happen with large RAG or tool context. Raise the limit, adjust `max_chars_per_call` or set `error_mode=regex_only`.
 - If the main model alters placeholders (for example removes brackets), they cannot be restored. Case and separators (`[person 1]`) are handled tolerantly.
